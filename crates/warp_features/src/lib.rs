@@ -7,10 +7,7 @@ pub use overrides::{get_overrides, set_overrides};
 #[derive(Copy, Clone, Hash, PartialEq, Eq, Debug, Sequence)]
 pub enum FeatureFlag {
     Changelog,
-    CocoaSentry,
-    CrashReporting,
     DebugMode,
-    Autoupdate,
     LogExpensiveFramesInSentry,
     WithSandboxTelemetry,
     RecordAppActiveEvents,
@@ -212,9 +209,6 @@ pub enum FeatureFlag {
 
     /// If enabled, the default theme is set to Adeberry for new users.
     DefaultAdeberryTheme,
-
-    /// New, less intrusive autoupdate UI.
-    AutoupdateUIRevamp,
 
     /// Enables Kitty image rendering
     KittyImages,
@@ -1111,9 +1105,7 @@ pub const PREVIEW_FLAGS: &[FeatureFlag] = &[FeatureFlag::LrcActivitySignal];
 /// want to enable the feature by default in app/Cargo.toml, rather than add it to RELEASE_FLAGS.
 pub const RELEASE_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::CreditEquivalentBillingUsage,
-    FeatureFlag::Autoupdate,
     FeatureFlag::Changelog,
-    FeatureFlag::CrashReporting,
     FeatureFlag::PeriodicHandoffCheckpoints,
     FeatureFlag::FactorySkillReferences,
     FeatureFlag::VideoRecording,
