@@ -41,14 +41,8 @@ pub(super) struct EventReceiver {
 pub(super) fn channel() -> (EventSender, EventReceiver) {
     let (sender, receiver) = mpsc::channel();
 
-    { (EventSender { sender }, EventReceiver { receiver }) }
+    (EventSender { sender }, EventReceiver { receiver })
 }
-
-// SAFETY: `RunLoopSignal` only exposes the thread-safe `CFRunLoopSourceSignal` and
-// `CFRunLoopWakeUp` operations to other threads. The source is installed and serviced only by
-// the process main thread.
-
-// SAFETY: See the `Send` implementation. Concurrent calls only signal and wake the run loop.
 
 /// Run a simple, blocking event loop that processes AppEvent messages until termination.
 pub(super) fn run(

@@ -181,7 +181,7 @@ impl platform::Delegate for AppDelegate {
         if !self.query_microphone_access {
             return platform::MicrophoneAccessState::Denied;
         }
-        { platform::MicrophoneAccessState::Authorized }
+        platform::MicrophoneAccessState::Authorized
     }
 
     fn is_gui(&self) -> bool {

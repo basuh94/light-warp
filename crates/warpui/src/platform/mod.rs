@@ -35,11 +35,10 @@ pub fn create_system_clipboard() -> anyhow::Result<Box<dyn crate::Clipboard + Se
     }
 }
 
-/// Returns whether the current device is a mobile device with touch input.
-///
-/// This is a cross-platform wrapper around the platform-specific implementation.
+/// Returns whether the current device is a mobile device with touch input, which a desktop never
+/// is.
 pub fn is_mobile_device() -> bool {
-    { false }
+    false
 }
 
 /// A trait for accessing internal per-platform concrete implementations
