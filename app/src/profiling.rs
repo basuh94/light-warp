@@ -68,114 +68,8 @@ pub async fn dump_heap_profile_to_disk() -> anyhow::Result<std::path::PathBuf> {
             let path = heap_profile_path();
             dump_dhat_heap_profile();
             Ok(path)
-        } else if #[cfg(feature = "heap_usage_tracking")] {
-            use anyhow::Context as _;
-
-            let path = heap_profile_path();
-            let profile_data = dump_jemalloc_heap_profile_inner().await?;
-            async_fs::write(&path, profile_data).await
-                .with_context(|| format!("Failed to write heap profile to {}", path.display()))?;
-            Ok(path)
         } else {
             anyhow::bail!("heap profiling is not enabled in this build");
-        }
-    }
-}
-
-/// Dumps a jemalloc heap profile and sends it to Sentry.
-///
-/// On Linux the profile is produced in-process via the `jemalloc_pprof` crate
-/// as a raw (unsymbolized) pprof -- sample addresses + mappings + GNU build-id
-/// -- and is symbolized offline against the debug-info file uploaded to Sentry
-/// by the release process (matched by build-id).  On other platforms it spawns
-/// the bundled `pprof` binary to fetch and symbolicate the heap profile from
-/// the local HTTP server.  Either way, the resulting profile is attached to a
-/// Sentry event.
-#[cfg(feature = "heap_usage_tracking")]
-pub async fn dump_jemalloc_heap_profile(memory_breakdown: serde_json::Value) {
-    use sentry::protocol::{Attachment, AttachmentType};
-
-    let result = dump_jemalloc_heap_profile_inner().await;
-    match result {
-        Ok(profile_data) => {
-            let attachment = Attachment {
-                buffer: profile_data,
-                filename: "heap-profile.pb".to_string(),
-                ty: Some(AttachmentType::Attachment),
-                ..Default::default()
-            };
-            sentry::with_scope(
-                |scope| {
-                    scope.add_attachment(attachment);
-
-                    // Attach the memory breakdown as structured context so it
-                    // is visible directly in the Sentry event.
-                    if let serde_json::Value::Object(map) = memory_breakdown {
-                        let context_map: std::collections::BTreeMap<
-                            String,
-                            sentry::protocol::Value,
-                        > = map.into_iter().collect();
-                        scope.set_context(
-                            "memory_breakdown",
-                            sentry::protocol::Context::Other(context_map),
-                        );
-                    }
-                },
-                || {
-                    sentry::capture_message(
-                        "Excessive memory usage detected",
-                        sentry::Level::Warning,
-                    )
-                },
-            );
-            log::info!("Sent heap profile to Sentry");
-        }
-        Err(err) => {
-            log::warn!("Failed to dump heap profile: {err:#}");
-        }
-    }
-}
-
-#[cfg(feature = "heap_usage_tracking")]
-async fn dump_jemalloc_heap_profile_inner() -> anyhow::Result<Vec<u8>> {
-    cfg_if::cfg_if! {
-        if #[cfg(target_os = "linux")] {
-            // `jemalloc_pprof` only supports Linux. We build it WITHOUT the
-            // `symbolize` feature, so `dump_pprof()` returns a raw, gzipped
-            // pprof (sample addresses + mappings + GNU build-id) that is
-            // symbolized offline against the debug-info file by build-id.  Dump
-            // it directly in-process -- no external `pprof`/Go binary, HTTP
-            // round-trip, or port dependency required (the latter matter for
-            // the headless remote server daemon, which has no bundled helpers
-            // next to it).
-            dump_jemalloc_pprof_bytes().await
-        } else {
-            use anyhow::Context as _;
-
-            // Create a temporary file for the profile output.
-            let temp_dir = tempfile::tempdir().context("Failed to create temporary directory")?;
-            let profile_path = temp_dir.path().join("heap-profile.pb");
-
-            // Run pprof to fetch and symbolicate the heap profile.
-            let pprof_path = pprof_binary_path()?;
-            let output = command::r#async::Command::new(pprof_path)
-                .args(["--proto", "--symbolize=local", "-output"])
-                .arg(&profile_path)
-                .arg("http://127.0.0.1:9277/debug/pprof/heap")
-                .output()
-                .await
-                .context("Failed to execute pprof")?;
-
-            if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                anyhow::bail!("pprof failed: {stderr}");
-            }
-
-            // Read the profile data from the temporary file.
-            let profile_data =
-                std::fs::read(&profile_path).context("Failed to read heap profile from disk")?;
-
-            Ok(profile_data)
         }
     }
 }
@@ -200,23 +94,8 @@ async fn dump_jemalloc_pprof_bytes() -> anyhow::Result<Vec<u8>> {
     prof_ctl.dump_pprof()
 }
 
-#[cfg(all(feature = "heap_usage_tracking", not(target_os = "linux")))]
-fn pprof_binary_path() -> anyhow::Result<std::path::PathBuf> {
-    cfg_if::cfg_if! {
-        if #[cfg(target_os = "macos")] {
-            use anyhow::Context as _;
-
-            let app_bundle_dir = std::path::PathBuf::from(warp_core::macos::get_bundle_path().context("Failed to get app bundle path")?);
-            Ok(app_bundle_dir.join("Contents/Helpers/pprof"))
-        }
-        else {
-            Err(anyhow::anyhow!("pprof binary path not supported on this platform"))
-        }
-    }
-}
-
 /// Returns the path at which heap profiles will be written.
-#[cfg(any(feature = "dhat_heap_profiling", feature = "heap_usage_tracking"))]
+#[cfg(feature = "dhat_heap_profiling")]
 pub fn heap_profile_path() -> std::path::PathBuf {
     cfg_if::cfg_if! {
         if #[cfg(feature = "dhat_heap_profiling")] {
@@ -256,11 +135,7 @@ fn write_pprof_report(report: pprof::Report) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[cfg(any(
-    feature = "dhat_heap_profiling",
-    feature = "heap_usage_tracking",
-    feature = "pprof_cpu_profiling"
-))]
+#[cfg(any(feature = "dhat_heap_profiling", feature = "pprof_cpu_profiling"))]
 fn profile_output_dir() -> std::path::PathBuf {
     cfg_if::cfg_if! {
         if #[cfg(feature = "release_bundle")] {

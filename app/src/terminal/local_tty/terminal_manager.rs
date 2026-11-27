@@ -84,16 +84,10 @@ struct AppPtySpawnHooks {
 }
 
 impl PtySpawnHooks for AppPtySpawnHooks {
-    fn before_spawn(&self) {
-        #[cfg(feature = "crash_reporting")]
-        crate::crash_reporting::uninit_cocoa_sentry();
-    }
+    fn before_spawn(&self) {}
 
     fn after_spawn(&self) {
-        if self.is_crash_reporting_enabled {
-            #[cfg(feature = "crash_reporting")]
-            crate::crash_reporting::init_cocoa_sentry();
-        }
+        if self.is_crash_reporting_enabled {}
     }
 
     fn spawned(&self, mode: PtySpawnMode, ctx: &mut AppContext) {
