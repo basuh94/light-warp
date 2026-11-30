@@ -123,7 +123,7 @@ use crate::workspaces::user_workspaces::{TeamContextForOperation, UserWorkspaces
 use crate::workspaces::workspace::Workspace;
 use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider,
-    ReferralThemeStatus, experiments,
+    ReferralThemeStatus,
 };
 
 fn pending_ctrl_r_handoff() -> PendingShellWidgetHandoff {
@@ -778,7 +778,6 @@ pub fn initialize_app(app: &mut App) {
         app.add_singleton_model(SystemInfo::new);
     }
 
-    app.update(experiments::init);
     AltScreenReporting::register(app);
     app.add_singleton_model(|_| RestoredAgentConversations::new_seeded(vec![]));
     app.add_singleton_model(OneTimeModalModel::new);
