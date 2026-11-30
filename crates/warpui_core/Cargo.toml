@@ -8,6 +8,8 @@ license = "MIT"
 
 [features]
 traces = []
+# Records where live model handles of a chosen type were created; see core/model/handle_trace.rs.
+handle_tracing = []
 # Feature enabled only when app is compiled for integration tests.
 integration_tests = ["dep:minimp4", "dep:openh264"]
 # When enabled, skip eager scene building from the window-invalidation callback

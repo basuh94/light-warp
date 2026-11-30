@@ -20,6 +20,8 @@ pub struct ModelHandle<T> {
     model_id: EntityId,
     model_type: PhantomData<T>,
     ref_counts: Weak<Mutex<RefCounts>>,
+    #[cfg(feature = "handle_tracing")]
+    trace_id: u64,
 }
 
 impl<T: Entity> ModelHandle<T> {
@@ -29,6 +31,8 @@ impl<T: Entity> ModelHandle<T> {
             model_id,
             model_type: PhantomData,
             ref_counts: Arc::downgrade(ref_counts),
+            #[cfg(feature = "handle_tracing")]
+            trace_id: super::handle_trace::record(model_id, type_name::<T>()),
         }
     }
 
@@ -71,6 +75,8 @@ impl<T> Clone for ModelHandle<T> {
             model_id: self.model_id,
             model_type: PhantomData,
             ref_counts: self.ref_counts.clone(),
+            #[cfg(feature = "handle_tracing")]
+            trace_id: super::handle_trace::record(self.model_id, type_name::<T>()),
         }
     }
 }
@@ -108,6 +114,8 @@ unsafe impl<T> Sync for ModelHandle<T> {}
 
 impl<T> Drop for ModelHandle<T> {
     fn drop(&mut self) {
+        #[cfg(feature = "handle_tracing")]
+        super::handle_trace::release(self.trace_id);
         if let Some(ref_counts) = self.ref_counts.upgrade() {
             ref_counts.lock().dec_model(self.model_id);
         }
@@ -135,6 +143,10 @@ pub struct AnyModelHandle {
     model_id: EntityId,
     model_type: TypeId,
     ref_counts: Weak<Mutex<RefCounts>>,
+    #[cfg(feature = "handle_tracing")]
+    type_name: &'static str,
+    #[cfg(feature = "handle_tracing")]
+    trace_id: u64,
 }
 
 impl AnyModelHandle {
@@ -173,6 +185,10 @@ impl Clone for AnyModelHandle {
             model_id: self.model_id,
             model_type: self.model_type,
             ref_counts: self.ref_counts.clone(),
+            #[cfg(feature = "handle_tracing")]
+            type_name: self.type_name,
+            #[cfg(feature = "handle_tracing")]
+            trace_id: super::handle_trace::record(self.model_id, self.type_name),
         }
     }
 }
@@ -187,12 +203,18 @@ impl<T: Entity> From<ModelHandle<T>> for AnyModelHandle {
             model_id: handle.model_id,
             model_type: TypeId::of::<T>(),
             ref_counts: handle.ref_counts.clone(),
+            #[cfg(feature = "handle_tracing")]
+            type_name: type_name::<T>(),
+            #[cfg(feature = "handle_tracing")]
+            trace_id: super::handle_trace::record(handle.model_id, type_name::<T>()),
         }
     }
 }
 
 impl Drop for AnyModelHandle {
     fn drop(&mut self) {
+        #[cfg(feature = "handle_tracing")]
+        super::handle_trace::release(self.trace_id);
         if let Some(ref_counts) = self.ref_counts.upgrade() {
             ref_counts.lock().dec_model(self.model_id);
         }

@@ -3515,6 +3515,11 @@ impl AppContext {
         {
             let _ = file.write_all(snapshot.as_bytes());
         }
+
+        #[cfg(feature = "handle_tracing")]
+        if let Some(report) = super::model::handle_trace::report() {
+            let _ = std::fs::write(path.with_extension("handles.txt"), report);
+        }
     }
 
     fn flush_effects(&mut self) {

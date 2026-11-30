@@ -1,5 +1,7 @@
 pub mod context;
 pub mod handle;
+#[cfg(feature = "handle_tracing")]
+pub(crate) mod handle_trace;
 
 use std::any::Any;
 
