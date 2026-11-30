@@ -1,12 +1,13 @@
 # Plan light-warp
 
-Objetivo: un Warp de escritorio para **Windows** que sea ligero en RAM y CPU, que funcione **sin la nube de Warp** y con un agente que use **modelos de Ollama**.
+Objetivo: un Warp de escritorio, primero para **Windows**, que sea ligero en RAM y CPU, que funcione **sin la nube de Warp** y con un agente que use **modelos de Ollama**.
 
 ## Decisiones
 
 | Tema | Decisión |
 |---|---|
-| Plataforma | Solo Windows (x86_64-pc-windows-msvc). Se eliminan los backends de macOS (Metal/ObjC), Linux y wasm. |
+| Plataforma | Hoy se compila y se prueba en Windows (x86_64-pc-windows-msvc), pero el código tiene que poder compilarse en macOS y Linux más adelante (decisión del 2026-11-27). El código de plataforma se desactiva con features o `cfg`, no se borra. El backend de macOS de warpui, borrado en `7c8fe10e`, se recuperará con un `git revert`; mientras tanto no se cambian las interfaces de plataforma de warpui sin avisar. Solo se elimina el backend wasm. |
+| Prioridad | RAM y CPU en uso. El tamaño del exe es secundario: cada cambio se justifica con una medida de memoria o CPU, no de tamaño. Lo que no consume nada offline (billing, pricing, equipos) se oculta, no se borra. |
 | Modelos | Ollama, con su API nativa `/api/chat` para poder controlar `num_ctx`. La llamada va detrás de un trait para poder añadir otros proveedores. |
 | Front-end | Solo escritorio (GUI). Se elimina la consola (`crates/warp_tui`, `app/src/tui*`, la feature `tui` y los elementos TUI de `warpui_core`). |
 | Drive | Se elimina por completo. Los workflows se guardan solo en local (YAML). Los notebooks se eliminan. |
