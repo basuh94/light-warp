@@ -2954,6 +2954,18 @@ fn test_set_active_terminal_input_contents_and_focus_app() {
 /// be deallocated correctly.
 #[test]
 fn test_terminal_model_isnt_leaked() {
+    assert_closed_tab_releases_terminal_model();
+}
+
+/// The agent view wires up subscriptions between the AI context model and the agent view
+/// controller, which must not form a cycle that outlives the tab.
+#[test]
+fn test_terminal_model_isnt_leaked_with_agent_view() {
+    let _agent_view_guard = FeatureFlag::AgentView.override_enabled(true);
+    assert_closed_tab_releases_terminal_model();
+}
+
+fn assert_closed_tab_releases_terminal_model() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);
 

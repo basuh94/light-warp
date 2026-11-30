@@ -673,19 +673,26 @@ impl TerminalManager {
                 // as the authoritative source for which conversation is selected.
                 let current_network_for_conversation = self.current_network.clone();
                 let model_for_conversation = self.model.clone();
-                let ai_context_model_for_conversation = ai_context_model.clone();
+                // Weak because the context model keeps the agent view controller alive, and this
+                // app-level subscription lives as long as that controller.
+                let ai_context_model_for_conversation = ai_context_model.downgrade();
                 let conversation_remote_update_guard = self.viewer_remote_update_guard.clone();
                 ctx.subscribe_to_model(
                     &agent_view_controller,
                     move |agent_view_controller, event, ctx| match event {
                         AgentViewControllerEvent::EnteredAgentView { .. }
                         | AgentViewControllerEvent::ExitedAgentView { .. } => {
+                            let Some(ai_context_model) =
+                                ai_context_model_for_conversation.upgrade(ctx)
+                            else {
+                                return;
+                            };
                             Self::send_selected_conversation_update_for_viewer_to_current_network(
                                 &conversation_remote_update_guard,
                                 &model_for_conversation,
                                 &current_network_for_conversation,
                                 &agent_view_controller,
-                                &ai_context_model_for_conversation,
+                                &ai_context_model,
                                 ctx,
                             );
                         }

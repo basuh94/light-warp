@@ -541,17 +541,22 @@ fn wire_up_terminal_view_session_sharing(
         // When agent view is enabled, we listen to the agent view controller
         // as the authoritative source for which conversation is selected.
         let session_sharer_for_conversation = session_sharer.clone();
-        let ai_context_model_for_conversation = ai_context_model.clone();
+        // Weak because the context model (through its conversation selection) keeps the agent view
+        // controller alive, and this app-level subscription lives as long as that controller: a
+        // strong handle here would keep every closed tab's context model and terminal model alive.
+        let ai_context_model_for_conversation = ai_context_model.downgrade();
         let conversation_remote_update_guard = sharer_remote_update_guard.clone();
         ctx.subscribe_to_model(
             &agent_view_controller,
             move |agent_view_controller, event, ctx| match event {
                 AgentViewControllerEvent::EnteredAgentView { .. } => {
-                    if conversation_remote_update_guard.should_broadcast() {
+                    if conversation_remote_update_guard.should_broadcast()
+                        && let Some(ai_context_model) = ai_context_model_for_conversation.upgrade(ctx)
+                    {
                         TerminalManager::<TerminalView>::send_selected_conversation_update_for_sharer(
                             &session_sharer_for_conversation,
                             &agent_view_controller,
-                            &ai_context_model_for_conversation,
+                            &ai_context_model,
                             ctx,
                         );
                     }
@@ -561,11 +566,13 @@ fn wire_up_terminal_view_session_sharing(
                     final_exchange_count,
                     ..
                 } => {
-                    if conversation_remote_update_guard.should_broadcast() {
+                    if conversation_remote_update_guard.should_broadcast()
+                        && let Some(ai_context_model) = ai_context_model_for_conversation.upgrade(ctx)
+                    {
                         TerminalManager::<TerminalView>::send_selected_conversation_update_for_sharer(
                             &session_sharer_for_conversation,
                             &agent_view_controller,
-                            &ai_context_model_for_conversation,
+                            &ai_context_model,
                             ctx,
                         );
                     }
