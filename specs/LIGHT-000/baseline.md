@@ -115,3 +115,30 @@ Inventario de red (`watch-net.ps1`: conexiones TCP del árbol de procesos, muest
 Las demás direcciones fijas del código son enlaces que se abren en el navegador (documentación, soporte) o pertenecen a funciones de agentes en la nube o del entorno de pruebas interno de Warp, que esta versión no activa.
 
 Nota: `cargo test -p warp_server_client` no enlaza en este equipo porque falta `sqlite3.lib`. Es un problema de entorno y no tiene que ver con este cambio.
+
+## Fase 3: medidas tras quitar Sentry, autoupdate y experiments (2026-11-30)
+
+Reposo, 1 pestaña de PowerShell, 5 min (`reposo-1-pestana-fase3_*.csv`):
+
+| | 2026-11-20 (arreglo de pipes) | 2026-11-30 |
+|---|---|---|
+| WS árbol medio / máx. | 510 / 881 MB | 512 / 513 MB |
+| Proceso principal: WS | 317 MB | 327 MB |
+| CPU media / máx. | 0,58 % / 6,2 % | **0,08 % / 0,7 %** |
+
+Quitar Sentry, autoupdate y experiments no cambia la RAM: offline no hacían nada. La CPU en reposo baja y desaparecen los picos (chips de git sin sondeo fuera de un repo).
+
+## Fuga: el modelo de contexto de IA retenía el `TerminalModel` de cada pestaña cerrada (2026-11-30)
+
+Rastreo con la feature `warpui_core/handle_tracing` (`LIGHT_WARP_TRACE_HANDLES=BlocklistAIContextModel`, informe en `<LIGHT_WARP_ENTITY_DUMP>.handles.txt`): tras abrir y cerrar 3 pestañas quedaban 3 `BlocklistAIContextModel` sobrantes, cada uno con una sola referencia viva, creada en `terminal_view_adaptor.rs` (`wire_up_terminal_view_session_sharing`).
+
+Causa: una suscripción a nivel de app (sin suscriptor que muera) al `AgentViewController` capturaba el modelo de contexto con un handle fuerte. El modelo de contexto mantiene vivo al controlador a través de `ConversationSelection`, así que el ciclo no se rompía nunca, y con él quedaba vivo el `TerminalModel` completo de la pestaña. Arreglo: handle débil (también en el visor de sesiones compartidas). Test: `test_terminal_model_isnt_leaked_with_agent_view` (falla sin el arreglo).
+
+| | Antes | Después |
+|---|---|---|
+| Pestañas abiertas y cerradas | 9 | 21 |
+| Proceso principal al empezar (WS / privada) | 327 / 416 MB | 310 / 413 MB |
+| Proceso principal tras cerrarlas | 390 / 490 MB | 342 / 450 MB |
+| Retenido por pestaña cerrada | ~7–8 MB | ~1,5 MB |
+
+Con 22 pestañas abiertas el árbol ocupaba 3,5 GB, de los que el proceso principal eran 443 MB: el resto son los PowerShell (~140 MB cada uno) y sus consolas.
