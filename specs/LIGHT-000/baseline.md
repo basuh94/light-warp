@@ -142,3 +142,11 @@ Causa: una suscripción a nivel de app (sin suscriptor que muera) al `AgentViewC
 | Retenido por pestaña cerrada | ~7–8 MB | ~1,5 MB |
 
 Con 22 pestañas abiertas el árbol ocupaba 3,5 GB, de los que el proceso principal eran 443 MB: el resto son los PowerShell (~140 MB cada uno) y sus consolas.
+
+## PowerShell de cada pestaña: intento descartado (2026-12-10)
+
+Cada pestaña lanza un `powershell.exe` 5.1 de ~140 MB de WS (~118 MB privados). Uno sin Warp ocupa ~75 MB: la diferencia la añade el script de integración (`app/assets/bundled/bootstrap/pwsh.ps1`).
+
+En pruebas aisladas (un PowerShell vacío ejecutando solo un trozo del script) parecían caros dos puntos: inspeccionar el módulo `PSDesiredStateConfiguration` con `Get-Command -Module` (+21 MB) y abrir los dos runspace pools de los generadores (+8 MB, que las sesiones locales no usan nunca). Quitar DSC de la lista y abrir los pools en el primer uso **no ahorra nada medible** al ejecutar el script completo: 122–127 MB frente a 126–127 MB, dentro del ruido entre tandas (hasta 15 MB). Cambios revertidos.
+
+Tampoco influye el perfil del usuario (143 MB con y sin él). Recortar este coste exigiría rehacer la integración, no retoques puntuales.
