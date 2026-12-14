@@ -32,6 +32,9 @@ use crate::windowing;
 /// create and destroy.
 const SURFACE_SIZE_FOR_TESTING: u32 = 4;
 
+/// The number of texture, buffer and uniform descriptors a device can hold at once.
+const MAX_NON_SAMPLER_BINDINGS: u32 = 65_536;
+
 lazy_static! {
     /// The minimum supported driver version for lavapipe, the Vulkan version
     /// of Mesa's llvmpipe software renderer.
@@ -679,6 +682,10 @@ async fn initialize_device(
     limits.max_inter_stage_shader_variables = 15;
 
     limits.max_mesh_output_layers = 0;
+    // DX12 sizes its shader-visible descriptor heap from this limit, and the default of a million
+    // descriptors reserves tens of MB of memory up front. Each texture or uniform bind group takes
+    // a single descriptor, so a few thousand is already plenty.
+    limits.max_non_sampler_bindings = MAX_NON_SAMPLER_BINDINGS;
 
     let (device, queue) = match adapter
         .request_device(&wgpu::DeviceDescriptor {

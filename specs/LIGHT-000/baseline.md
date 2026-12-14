@@ -177,3 +177,16 @@ Reposo, 1 pestaña, 45 s, 2 rondas (RTX 3070):
 | Hilos / módulos | 76 / 99 | 69 / 88 | 69 / 88 |
 
 El ahorro viene de no cargar `nvoglv64.dll`/`nvrtum64.dll` (~13 MB de imagen) ni la memoria privada que reserva el driver Vulkan (~26 MB).
+
+## Límite de descriptores de la GPU (2026-12-14)
+
+La región write-combined de 64 MB era el montón de descriptores de DX12: wgpu lo dimensiona con el límite `max_non_sampler_bindings`, que por defecto pide un millón de descriptores (32 bytes cada uno en NVIDIA). Cada textura o grupo de uniformes usa uno, así que se pide 65.536.
+
+Reposo, 1 pestaña, 45 s, 3 rondas válidas:
+
+| | WS proceso principal | Privada | Hilos | Write-combined residente / reservada |
+|---|---|---|---|---|
+| Solo DX12 | 267–269 MB | 368–369 MB | 69 | 106 / 246 MB |
+| **+ límite de 65.536 descriptores** | **254–256 MB** | **334 MB** | 67 | 77 / 218 MB |
+
+Desde el arranque con todos los backends: −60 MB de WS y −80 MB de memoria privada.
