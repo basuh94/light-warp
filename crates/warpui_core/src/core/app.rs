@@ -3467,7 +3467,7 @@ impl AppContext {
     fn maybe_dump_entity_counts(&self) {
         use std::io::Write as _;
         use std::sync::LazyLock;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         static DUMP_PATH: LazyLock<Option<std::path::PathBuf>> =
             LazyLock::new(|| std::env::var_os("LIGHT_WARP_ENTITY_DUMP").map(Into::into));
