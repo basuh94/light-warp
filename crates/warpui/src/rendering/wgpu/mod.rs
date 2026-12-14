@@ -12,7 +12,15 @@ use wgpu::wgt::WgpuHasDisplayHandle;
 use crate::platform::GraphicsBackend;
 use crate::{rendering::GPUPowerPreference, windowing};
 
-static WGPU_INSTANCE: LazyLock<Mutex<Option<Arc<wgpu::Instance>>>> = LazyLock::new(Mutex::default);
+static WGPU_INSTANCE: LazyLock<Mutex<Option<SharedInstance>>> = LazyLock::new(Mutex::default);
+
+struct SharedInstance {
+    instance: Arc<wgpu::Instance>,
+    /// The backends the instance enables.
+    backends: wgpu::Backends,
+    /// Kept so the instance can be recreated with other backends.
+    display_handle: Arc<dyn WgpuHasDisplayHandle>,
+}
 
 /// Drops and recreates the global shared [`wgpu::Instance`].
 pub fn reset_wgpu_instance(display_handle: Box<dyn wgpu::wgt::WgpuHasDisplayHandle>) {
@@ -30,6 +38,36 @@ pub fn reset_wgpu_instance(display_handle: Box<dyn wgpu::wgt::WgpuHasDisplayHand
 
 /// Initializes the global wgpu instance.  This MUST be called before [`get_wgpu_instance()`].
 pub fn init_wgpu_instance(display_handle: Box<dyn WgpuHasDisplayHandle>) {
+    init_wgpu_instance_with_backends(display_handle.into(), initial_backends());
+}
+
+/// Replaces the global wgpu instance with one that enables every allowed backend, unless it
+/// already does. Returns whether the instance was replaced.
+fn widen_wgpu_instance() -> bool {
+    let all_backends = wgpu_backend_options();
+    let display_handle = {
+        let mut guard = WGPU_INSTANCE
+            .lock()
+            .expect("wgpu instance lock should not be poisoned");
+        let Some(shared) = guard.as_ref() else {
+            return false;
+        };
+        if shared.backends == all_backends {
+            return false;
+        }
+        let display_handle = shared.display_handle.clone();
+        let _ = guard.take();
+        display_handle
+    };
+    log::info!("Enabling all wgpu backends: {all_backends:?}");
+    init_wgpu_instance_with_backends(display_handle, all_backends);
+    true
+}
+
+fn init_wgpu_instance_with_backends(
+    display_handle: Arc<dyn WgpuHasDisplayHandle>,
+    backends: wgpu::Backends,
+) {
     // Check whether DirectComposition should be explicitly disabled on Windows.
     let disable_dcomp = std::env::var("WARP_USE_DIRECT_COMPOSITION")
         .ok()
@@ -38,11 +76,12 @@ pub fn init_wgpu_instance(display_handle: Box<dyn WgpuHasDisplayHandle>) {
             val == "0" || val == "false"
         });
 
+    let instance_display_handle = display_handle.clone();
     // A helper function to create a wgpu instance with the appropriate configuration.
     let create_instance = move || {
         let dx12_shader_compiler = get_dx12_shader_compiler();
         Arc::new(wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu_backend_options(),
+            backends,
             backend_options: wgpu::BackendOptions {
                 dx12: wgpu::Dx12BackendOptions {
                     presentation_system: if disable_dcomp {
@@ -57,7 +96,7 @@ pub fn init_wgpu_instance(display_handle: Box<dyn WgpuHasDisplayHandle>) {
             },
             flags: wgpu::InstanceFlags::empty(),
             memory_budget_thresholds: Default::default(),
-            display: Some(display_handle),
+            display: Some(Box::new(instance_display_handle)),
         }))
     };
 
@@ -66,7 +105,7 @@ pub fn init_wgpu_instance(display_handle: Box<dyn WgpuHasDisplayHandle>) {
     // If `lock_acquired_tx` is provided, it will be used to signal when the lock has been acquired, allowing
     // for asynchronous initialization in a dedicated thread while ensuring that `get_wgpu_instance()` cannot
     // race with the initialization.
-    let init_static_var = |lock_acquired_tx: Option<std::sync::mpsc::Sender<()>>| {
+    let init_static_var = move |lock_acquired_tx: Option<std::sync::mpsc::Sender<()>>| {
         let mut instance_lock_guard = WGPU_INSTANCE
             .lock()
             .expect("wgpu instance lock should not be poisoned");
@@ -102,11 +141,19 @@ pub fn init_wgpu_instance(display_handle: Box<dyn WgpuHasDisplayHandle>) {
                         },
                         None => unsafe { std::env::remove_var("WAYLAND_DISPLAY") },
                     };
-                    return instance;
+                    return SharedInstance {
+                        instance,
+                        backends,
+                        display_handle,
+                    };
                 }
             }
 
-            create_instance()
+            SharedInstance {
+                instance: create_instance(),
+                backends,
+                display_handle,
+            }
         });
     };
 
@@ -127,17 +174,34 @@ pub fn init_wgpu_instance(display_handle: Box<dyn WgpuHasDisplayHandle>) {
 /// [`wgpu::Instance::default`] to ensure that configuration is consistent
 /// across the app.
 fn get_wgpu_instance() -> Arc<wgpu::Instance> {
-    WGPU_INSTANCE
+    get_wgpu_instance_and_backends().0
+}
+
+/// Returns the shared [`wgpu::Instance`] along with the backends it enables.
+fn get_wgpu_instance_and_backends() -> (Arc<wgpu::Instance>, wgpu::Backends) {
+    let guard = WGPU_INSTANCE
         .lock()
-        .expect("wgpu instance lock should not be poisoned")
+        .expect("wgpu instance lock should not be poisoned");
+    let shared = guard
         .as_ref()
-        .expect("wgpu instance should have been initialized")
-        .clone()
+        .expect("wgpu instance should have been initialized");
+    (shared.instance.clone(), shared.backends)
 }
 
 /// Returns the set of wgpu backends that we can select from.
 fn wgpu_backend_options() -> wgpu::Backends {
     wgpu::Backends::from_env().unwrap_or(wgpu::Backends::all())
+}
+
+/// Returns the backends the instance starts with. Each enabled backend loads its driver for the
+/// life of the process, so on Windows only DX12 (the preferred backend there) is enabled until a
+/// window needs another one.
+fn initial_backends() -> wgpu::Backends {
+    match wgpu::Backends::from_env() {
+        Some(backends) => backends,
+        None if cfg!(windows) => wgpu::Backends::DX12,
+        None => wgpu::Backends::all(),
+    }
 }
 
 pub async fn print_wgpu_adapters(

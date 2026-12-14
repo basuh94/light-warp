@@ -150,3 +150,30 @@ Cada pestaña lanza un `powershell.exe` 5.1 de ~140 MB de WS (~118 MB privados).
 En pruebas aisladas (un PowerShell vacío ejecutando solo un trozo del script) parecían caros dos puntos: inspeccionar el módulo `PSDesiredStateConfiguration` con `Get-Command -Module` (+21 MB) y abrir los dos runspace pools de los generadores (+8 MB, que las sesiones locales no usan nunca). Quitar DSC de la lista y abrir los pools en el primer uso **no ahorra nada medible** al ejecutar el script completo: 122–127 MB frente a 126–127 MB, dentro del ruido entre tandas (hasta 15 MB). Cambios revertidos.
 
 Tampoco influye el perfil del usuario (143 MB con y sin él). Recortar este coste exigiría rehacer la integración, no retoques puntuales.
+
+## Proceso principal en reposo: dónde está la memoria (2026-12-13)
+
+Perfil de heap con dhat (`--features dhat_heap_profiling`, volcado con "Write heap profile to disk" desde la paleta): el heap de Rust vivo en reposo son solo **36 MB**. El pico (81 MB) lo provoca abrir la paleta: tantivy reconstruye su índice con 3 hilos (~45 MB temporales que se liberan).
+
+El resto se reparte así (desglose de regiones del proceso, 1 pestaña, reposo):
+
+| | Residente |
+|---|---|
+| Privada de lectura/escritura (heap + memoria de drivers) | ~106 MB |
+| Privada write-combined (buffers de GPU) | ~111 MB |
+| Imagen de `warp-oss.exe` | ~56 MB |
+| DLLs de drivers NVIDIA (D3D, compilador de shaders, Vulkan) | ~32 MB |
+
+## Solo DX12 en Windows mientras no haga falta otro backend (2026-12-13)
+
+wgpu creaba la instancia con todos los backends, así que el driver Vulkan de NVIDIA se cargaba solo para enumerar adaptadores aunque se acabara usando DX12. Ahora la instancia arranca solo con DX12 en Windows y se amplía a todos (`widen_wgpu_instance`) si DX12 no da un adaptador usable o el usuario prefiere otro backend en Configuración, que sigue ofreciendo Vulkan y OpenGL. `WGPU_BACKEND` y la recuperación tras fallo funcionan igual que antes.
+
+Reposo, 1 pestaña, 45 s, 2 rondas (RTX 3070):
+
+| | Antes (todos) | `WGPU_BACKEND=dx12` | Después (por defecto) |
+|---|---|---|---|
+| WS proceso principal | 313–320 MB | 268–269 MB | 267–269 MB |
+| Privada | 411–415 MB | 367–368 MB | 368–369 MB |
+| Hilos / módulos | 76 / 99 | 69 / 88 | 69 / 88 |
+
+El ahorro viene de no cargar `nvoglv64.dll`/`nvrtum64.dll` (~13 MB de imagen) ni la memoria privada que reserva el driver Vulkan (~26 MB).

@@ -73,7 +73,42 @@ pub struct Resources {
 
 impl Resources {
     /// Attempts to construct a new instance of [`Resources`] via the provided `window_handle`.
+    ///
+    /// If the shared instance starts with fewer backends than allowed, it is widened when the
+    /// preferred backend is missing or no adapter on the enabled backends works.
     pub fn new(
+        window_handle: impl Into<wgpu::SurfaceTarget<'static>> + wgpu::rwh::HasDisplayHandle + Clone,
+        gpu_power_preference: GPUPowerPreference,
+        backend_preference: Option<wgpu::Backend>,
+        on_gpu_device_selected: &OnGPUDeviceSelected,
+        initial_surface_size: Vector2F,
+        downrank_non_nvidia_vulkan_adapters: bool,
+    ) -> Result<Self> {
+        let (_, enabled_backends) = super::get_wgpu_instance_and_backends();
+        if backend_preference.is_some_and(|backend| !enabled_backends.contains(backend.into())) {
+            super::widen_wgpu_instance();
+        }
+
+        let create = |window_handle| {
+            Self::new_with_shared_instance(
+                window_handle,
+                gpu_power_preference,
+                backend_preference,
+                on_gpu_device_selected,
+                initial_surface_size,
+                downrank_non_nvidia_vulkan_adapters,
+            )
+        };
+        match create(window_handle.clone()) {
+            Err(err) if super::widen_wgpu_instance() => {
+                log::warn!("Retrying with all wgpu backends: {err:#}");
+                create(window_handle)
+            }
+            result => result,
+        }
+    }
+
+    fn new_with_shared_instance(
         window_handle: impl Into<wgpu::SurfaceTarget<'static>> + wgpu::rwh::HasDisplayHandle,
         gpu_power_preference: GPUPowerPreference,
         backend_preference: Option<wgpu::Backend>,
@@ -83,14 +118,13 @@ impl Resources {
     ) -> Result<Self> {
         let windowing_system = window_handle.display_handle()?.as_raw().try_into().ok();
 
-        let instance = super::get_wgpu_instance();
+        let (instance, backends) = super::get_wgpu_instance_and_backends();
         let surface = instance.create_surface(window_handle)?;
 
-        let backends = super::wgpu_backend_options();
         // All of the WGPU initialization functions are asynchronous. For simplicity while
         // prototyping, we just use `block_on` to force them to be synchronous.
         block_on(async {
-            let (adapter, device, queue, surface_config, supported_backends) = select_adapter(
+            let (adapter, device, queue, surface_config, mut supported_backends) = select_adapter(
                 &instance,
                 &surface,
                 backends,
@@ -102,6 +136,15 @@ impl Resources {
             )
             .await
             .ok_or_else(|| anyhow!("No usable wgpu adapter was found"))?;
+            // Backends the instance doesn't enable yet stay selectable, since preferring one
+            // widens the instance.
+            let allowed_backends = super::wgpu_backend_options();
+            supported_backends.extend([Backend::Vulkan, Backend::Gl].into_iter().filter(
+                |backend| {
+                    allowed_backends.contains((*backend).into())
+                        && !backends.contains((*backend).into())
+                },
+            ));
             let adapter_info = adapter.get_info();
 
             log::info!(
